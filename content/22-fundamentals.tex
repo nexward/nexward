@@ -35,6 +35,29 @@ Bei der Auswertung werden korrekt erkannte Auffälligkeiten als True Positives u
 
 Die Ergebnisse sollten mit dokumentierten Testbedingungen, verwendeten Regeln und den zugehörigen Eingabedaten festgehalten werden. Dadurch können einzelne Testläufe miteinander verglichen und später wiederholt werden. Ziel ist es, nicht nur die grundsätzliche Funktion der Angriffserkennung nachzuweisen, sondern auch deren Grenzen und die Zuverlässigkeit der anschließenden Datenverarbeitung zu beurteilen.
 
+\subsection{Vergleich verschiedener Intrusion Detection Systeme}
+Für die Überwachung und Analyse von Netzwerkverkehr gibt es unterschiedliche Intrusion Detection Systeme (IDS). Diese Systeme untersuchen den Datenverkehr eines Netzwerks, um verdächtige Aktivitäten, mögliche Angriffe und ungewöhnliche Kommunikationsmuster zu erkennen. Im Rahmen dieses Projekts werden drei bekannte Lösungen betrachtet: Suricata, Zeek und Snort.
+\subsubsection{Suricata}
+Suricata ist ein Open-Source-Intrusion-Detection- und Prevention-System (IDS/IPS).Es analysiert den Netzwerkverkehr in Echtzeit und kann anhand von Regeln bekannte Angriffsmuster, verdächtige Verbindungen und bestimmte Netzwerkaktivitäten erkennen.
+
+Eine Besonderheit von Suricata ist die Unterstützung von Multithreading. Dadurch kann die Verarbeitung des Netzwerkverkehrs auf mehrere Prozessorkerne verteilt werden. Suricata verwendet regelbasierte Erkennung und kann mit Signaturregeln arbeiten, die beispielsweise über das Werkzeug suricata-update bezogen und aktualisiert werden können.
+
+Neben der Erkennung von Angriffen kann Suricata auch Netzwerkereignisse protokollieren. Die Ergebnisse werden unter anderem im JSON-basierten EVE-Format gespeichert. Dadurch können die erfassten Ereignisse später weiterverarbeitet, ausgewertet und visualisiert werden.
+\subsubsection{Zeek}
+Zeek ist ein Open-Source-Netzwerkanalyse- und Sicherheitsüberwachungssystem. Im Gegensatz zu klassischen signaturbasierten IDS-Systemen liegt der Schwerpunkt von Zeek stärker auf der Analyse und Protokollierung von Netzwerkkommunikation.
+
+Zeek untersucht den Netzwerkverkehr auf Protokollebene und erstellt daraus strukturierte Protokolldateien. Dabei können beispielsweise Informationen über Verbindungen, DNS-Anfragen, HTTP-Kommunikation und weitere Netzwerkprotokolle gesammelt werden.
+
+Durch diese umfangreiche Protokollierung eignet sich Zeek besonders für die Untersuchung von Netzwerkaktivitäten und die Analyse von Sicherheitsvorfällen. Mithilfe eigener Skripte können außerdem individuelle Erkennungsmechanismen und Überwachungsregeln umgesetzt werden.
+\subsubsection{Snort}
+Zeek ist ein Open-Source-Netzwerkanalyse- und Sicherheitsüberwachungssystem. Im Gegensatz zu klassischen signaturbasierten IDS-Systemen liegt der Schwerpunkt von Zeek stärker auf der Analyse und Protokollierung von Netzwerkkommunikation.
+
+Zeek untersucht den Netzwerkverkehr auf Protokollebene und erstellt daraus strukturierte Protokolldateien. Dabei können beispielsweise Informationen über Verbindungen, DNS-Anfragen, HTTP-Kommunikation und weitere Netzwerkprotokolle gesammelt werden.
+
+Durch diese umfangreiche Protokollierung eignet sich Zeek besonders für die Untersuchung von Netzwerkaktivitäten und die Analyse von Sicherheitsvorfällen. Mithilfe eigener Skripte können außerdem individuelle Erkennungsmechanismen und Überwachungsregeln umgesetzt werden.
+
+
+
 \section{Teilbereich B: Datenbasierte Anomalieerkennung und Risikobewertung}
 \abschnittsautor{M. Raichle}
 \label{sec:teilbereich-b}

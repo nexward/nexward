@@ -6,6 +6,53 @@ getroffen und warum? Beschreibt Entscheidungen mit ihren Alternativen, nicht
 nur das Endergebnis.
 
 \section{Umsetzung Teilbereich A}
+\abschnittsautor{Sophie Kaufmann}
+
+\subsection{Aufbau der Serverinfrastruktur und Installation von Suricata}
+
+Die gesamte praktische Umsetzung des Projekts erfolgt auf einem privaten Server eines Teammitglieds. Als Virtualisierungsplattform wird Proxmox VE verwendet. Dadurch können mehrere voneinander getrennte virtuelle Maschinen auf einer gemeinsamen physischen Hardware betrieben und zentral verwaltet werden.
+
+Zu Beginn wurde die grundlegende Serverinfrastruktur für das Projekt eingerichtet. Ziel war es, eine geeignete technische Basis zu schaffen, auf der die einzelnen Komponenten des Systems unabhängig voneinander betrieben und später miteinander verbunden werden können.
+
+\subsubsection{Einrichtung der virtuellen Server}
+
+Auf dem Proxmox-Server wurden drei separate virtuelle Server eingerichtet:
+nexward-test: Vorgesehen für die Durchführung von Netzwerktests und die Installation des Intrusion Detection Systems.
+nexward-web: Vorgesehen für die spätere Bereitstellung der Weboberfläche.
+nexward-files: Vorgesehen für die Ablage und Verwaltung von Dateien und projektbezogenen Daten.
+
+Alle drei virtuellen Maschinen wurden mit einer grundlegenden Linux-Serverkonfiguration eingerichtet. Dadurch verfügen sie über eine vergleichbare Ausgangsbasis für die weiteren Entwicklungsschritte.
+
+\subsubsection{Grundkonfiguration und Fernzugriff}
+
+Nach der Installation der Betriebssysteme wurden die Server zunächst grundlegend konfiguriert. Dazu gehörten die Vergabe der jeweiligen Hostnamen sowie die Einrichtung und Überprüfung der Netzwerkverbindungen.
+
+Für die Fernverwaltung wurde zunächst auf dem Server nexward-test SSH (Secure Shell) eingerichtet. SSH ermöglicht einen verschlüsselten Fernzugriff über das Netzwerk und erlaubt die Verwaltung des Servers über ein Terminal.
+
+Zusätzlich wurde Tailscale auf nexward-test eingerichtet. Dadurch kann der Server über eine eigene Tailscale-IP-Adresse erreicht werden. Die Verbindung erfolgt beispielsweise über folgenden Befehl:
+
+\texttt ssh nexward@100.84.116.70
+
+Damit ist eine Fernverwaltung von nexward-test möglich, ohne für den Zugriff eine direkte Verbindung über das lokale Netzwerk zu benötigen. Die Einrichtung des Fernzugriffs auf nexward-web und nexward-files ist zu diesem Zeitpunkt noch nicht erfolgt.
+
+\subsubsection{Installation von Suricata auf nexward-test}
+
+Im nächsten Schritt wurde auf dem Server nexward-test das Intrusion Detection System Suricata installiert. Diese virtuelle Maschine übernimmt im weiteren Projektverlauf die Aufgabe des IDS-Sensors.
+
+Nach der Installation wurde zunächst die installierte Version überprüft. Dabei wurde Suricata in der Version 7.0.3 RELEASE festgestellt.
+
+Anschließend wurde die Konfiguration mit folgendem Befehl überprüft:
+
+\texttt sudo suricata -T -c /etc/suricata/suricata.yaml
+
+Dabei wurde zunächst festgestellt, dass die konfigurierte Regeldatei noch nicht vorhanden war. Um die benötigten Regeln bereitzustellen, wurde anschließend das Werkzeug suricata-update ausgeführt. Dadurch wurde die Regeldatei erstellt und mit den verfügbaren Regeln befüllt.
+
+Nach diesem Schritt konnte die Konfiguration erfolgreich getestet werden. Die Ausgabe bestätigte, dass die Konfiguration vollständig geladen werden konnte.
+
+Abschließend wurde der Suricata-Dienst neu gestartet und sein Status kontrolliert. Die Statusausgabe zeigte, dass der Dienst erfolgreich gestartet wurde und aktiv ausgeführt wird.
+(Bilder als Beweis, noch zum einbinden)
+
+
 
 Kurze Codeausschnitte bindet ihr als Listing ein -- nicht als Screenshot:
 
