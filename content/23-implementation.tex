@@ -96,3 +96,90 @@ Für Local Outlier Factor und One-Class SVM wurde zusätzlich eine Standardisier
 Für den Vergleich sind drei getrennte Aufzeichnungen vorgesehen. Die erste enthält Normalbetrieb und dient zum Trainieren der Modelle. Mit einer zweiten Aufnahme aus dem Normalbetrieb legt das Skript für jedes Modell einen eigenen Schwellenwert fest. Dazu verwendet es das 99.~Perzentil der berechneten Auffälligkeitswerte. Erst anschließend wird die dritte Aufnahme ausgewertet. Ein Zeitfenster wird markiert, sobald sein Wert die Schwelle des jeweiligen Modells überschreitet.
 
 Das Skript schreibt die Ergebnisse in die Datei \texttt{results/scores.csv}. Für jede Kombination aus Quell-IP, Minute und Modell enthält sie den Auffälligkeitswert, die zugehörige Schwelle und die Markierung. Für den Labortest ist vorgesehen, Beginn, Ende und beteiligte Quell-IP jeder Testphase zu protokollieren. Anhand dieser Angaben lässt sich in der Ergebnisdatei nachsehen, welche Modelle die jeweilige Phase erkannt haben. Für Zeiträume mit dokumentiertem Normalbetrieb werden zusätzlich die markierten Fenster pro Stunde verglichen. Die Entscheidung für ein Modell erfolgt nach diesem Vergleich mit den Labordaten.
+
+\section{Umsetzung Teilbereich C}
+\abschnittsautor{Patrick Riedl}
+
+\subsection{Lokales Large Language Model und System-Prompt-Optimierung}
+
+\subsubsection{Modellauswahl und Quantisierung unter Hardware-Restriktionen}
+Die praktische Bereitstellung des lokalen Sprachmodells erfolgt auf einer virtuellen Serverinstanz mit 12~GB Arbeitsspeicher und 80~GB Massenspeicher ohne dedizierte Grafikkarte (GPU). Da die gesamte Inferenz ausschließlich auf der Hauptprozessor-Einheit (CPU) stattfindet und der Arbeitsspeicher gleichzeitig für das Betriebssystem, das Backend, die Datenbank sowie den Webserver benötigt wird, scheidet der Einsatz unkomprimierter Modelle im 16-Bit-Gleitkommaformat (FP16) aus. Ein Modell mit acht Milliarden Parametern würde in voller Präzision bereits rund 16~GB Arbeitsspeicher beanspruchen und damit zu einem sofortigen Systemabsturz durch Speicherüberlauf (Out-of-Memory) führen.
+
+Aus diesem Grund kommen 4-Bit-quantisierte Modellvarianten im GGUF-Format (\texttt{Q4\_K\_M}) über die Laufzeitumgebung \texttt{Ollama} zum Einsatz. Durch diese Komprimierung reduziert sich der Speicherbedarf der Modellgewichte auf rund 4,9 bis 5,5~GB, während die inhaltliche Qualität der Analysen für strukturierte Textaufgaben nahezu unverändert bleibt. Im direkten Praxistest der in Abschnitt~\ref{subsec:teilbereich-c} vorausgewählten Kandidaten (\texttt{Qwen2.5-7B}, \texttt{Qwen3-8B} und \texttt{Llama 3.1 8B Instruct}) zeigte \texttt{Qwen3-8B} die höchste Zuverlässigkeit. Insbesondere bei mehrstufigen Sicherheitsereignissen, bei denen mehrere Suricata-Alarme mit Anomalie-Bewertungen kombiniert übergeben wurden, lieferte \texttt{Qwen3-8B} konsistentere fachliche Begründungen und hielt sich am strengsten an die vorgegebenen Ausgabeformate.
+
+\subsubsection{Iterative Entwicklung des System-Prompts}
+Ein zentrales Problem beim Einsatz lokaler Sprachmodelle in sicherheitskritischen Umgebungen ist die Tendenz, unvollständige Eingabedaten durch wahrscheinliche, aber faktisch nicht belegte Annahmen zu ergänzen (Halluzinationen). Um dies zu verhindern, wurde der System-Prompt in mehreren Testdurchläufen iterativ geschärft. In der ersten Entwurfsphase neigte das Modell dazu, bei einfachen Portscans bereits schwerwiegende Kompromittierungen zu unterstellen oder eigenständig Firewall-Regeln für IP-Adressen vorzuschlagen, die lediglich als Zielsystem und nicht als Angreifer auftraten.
+
+Der finalisierte System-Prompt begegnet diesem Verhalten durch eine strikte Strukturierung in vier verbindliche Regelblöcke:
+\begin{enumerate}
+    \item \textbf{Rollen- und Aufgabendefinition:} Das Modell wird als unterstützender Analyst in einem Security Operations Center (SOC) instruiert, dessen Aufgabe ausschließlich in der sachlichen Aufbereitung, Einordnung und Empfehlung liegt.
+    \item \textbf{Faktentrennung:} Das Modell wird angewiesen, strikt zwischen den im Eingabe-JSON enthaltenen Messdaten (Zeitstempel, Quell-IP, Ziel-IP, Port, ausgelöste Signatur) und eigenen sicherheitstechnischen Schlussfolgerungen zu unterscheiden.
+    \item \textbf{Umgang mit fehlenden Informationen:} Reichen die übergebenen Ereignisdaten für eine eindeutige Bewertung nicht aus, muss das Modell dies ausdrücklich benennen und einen niedrigen Konfidenzwert vergeben. Das Erfinden fehlender Netzwerkparameter für Regelvorschläge ist explizit untersagt.
+    \item \textbf{Konservative Maßnahmeneinstufung:} Technische Eingriffe wie das Blockieren von IP-Adressen dürfen nur dann vorgeschlagen werden, wenn ein eindeutiges Schadenspotenzial erkennbar ist und das betroffene Zielsystem nicht als kritische Infrastrukturkomponente (z.~B. lokales Gateway oder DNS-Server) identifiziert wird.
+\end{enumerate}
+
+\subsubsection{Technische Erzwingung strukturierter JSON-Ausgaben}
+Damit die erzeugten Analysen automatisiert vom Backend verarbeitet und dauerhaft in der Datenbank abgelegt werden können, reicht eine rein textuelle Aufforderung im Prompt zur Ausgabe von JSON nicht aus. Selbst gut instruierte Modelle fügen gelegentlich einleitende Sätze oder Markdown-Codeblöcke hinzu, was zu Parser-Fehlern führt. 
+
+Zur technischen Absicherung wird daher die native Structured-Outputs-Schnittstelle von Ollama verwendet. Dabei übergibt das Backend bei jeder Analyseanfrage ein aus dem Python-Datenmodell generiertes JSON-Schema an die Modell-Laufzeitumgebung. Während der Token-Generierung schränkt Ollama die Auswahl der möglichen Folgetokens so ein, dass ausschließlich syntaktisch gültige Zeichenketten entstehen, die exakt den definierten Feldern, Datentypen und Aufzählungswerten (Enums) des Schemas entsprechen. Dies garantiert auf syntaktischer Ebene eine fehlerfreie Weiterverarbeitung im Gesamtsystem.
+
+\subsection{Aufbau der Serverinfrastruktur und erster Ansatz des Dashboards}
+
+\subsubsection{Systemarchitektur und Ressourcenaufteilung auf dem Ubuntu-Server}
+Als Produktiv- und Testumgebung dient ein Ubuntu-Server (24.04 LTS) mit 12~GB Arbeitsspeicher und 80~GB Massenspeicher. Um eine saubere Trennung der Dienste sowie einfache Aktualisierungen zu gewährleisten, wird die gesamte Anwendungsarchitektur mit Ausnahme der Modell-Laufzeitumgebung über Docker Compose betrieben. 
+
+\begin{table}[h]
+\centering
+\caption{Ressourcen- und Speicheraufteilung auf dem Ubuntu-Server (12~GB RAM, 80~GB Disk)}
+\label{tab:server-ressourcen}
+\begin{tabular}{llll}
+\hline
+\textbf{Komponente} & \textbf{Betriebsart} & \textbf{RAM-Budget} & \textbf{Disk-Budget} \\
+\hline
+Ubuntu OS \& System-Logs & Host-System & ca. 1,2~GB & ca. 15,0~GB \\
+Ollama (\texttt{Qwen3-8B Q4\_K\_M}) & Host-Service (systemd) & max. 6,5~GB & ca. 6,0~GB \\
+FastAPI-Backend & Docker-Container & max. 512~MB & ca. 1,5~GB \\
+PostgreSQL 16 Datenbank & Docker-Container & max. 1,0~GB & ca. 45,0~GB \\
+Nginx Reverse-Proxy \& Frontend & Docker-Container & max. 128~MB & ca. 500~MB \\
+\hline
+\textbf{Gesamt / Reserve} & & \textbf{ca. 9,3~GB / 2,7~GB frei} & \textbf{ca. 68,0~GB / 12,0~GB frei} \\
+\hline
+\end{tabular}
+\end{table}
+
+Wie in Tabelle~\ref{tab:server-ressourcen} dargestellt, wird Ollama bewusst direkt als nativer Systemd-Dienst auf dem Host-System installiert. Dadurch kann die Inferenz-Engine ohne zusätzlichen Virtualisierungs-Overhead direkt auf CPU-Erweiterungen wie AVX2 zugreifen und den zugewiesenen Arbeitsspeicher effizient verwalten. Die verbleibenden 2,7~GB freier Arbeitsspeicher dienen als Puffer für Lastspitzen während der gleichzeitigen Datenbankabfrage und Token-Generierung. Auf dem 80~GB großen Massenspeicher bildet das Datenbank-Volume mit 45~GB den größten reservierten Bereich, um auch über längere Testzeiträume hinweg sämtliche normalisierten Netzwerkereignisse, Modellanalysen und Prüfprotokolle speichern zu können.
+
+\subsubsection{Minimalistischer Aufbau des ersten Dashboard-Prototyps}
+Für die erste praktische Umsetzung wurde das Dashboard bewusst schlicht und funktional gehalten, um zunächst die durchgängige Datenpipeline vom Backend bis zur visuellen Darstellung zu verifizieren. Anstatt einer komplexen Verwaltungsoberfläche mit zahlreichen Unterseiten setzt der erste Prototyp auf eine übersichtliche Einseiten-Anwendung (Single-Page Application) auf Basis von React, TypeScript und Vite.
+
+Die Oberfläche ist in eine klare Zwei-Spalten-Struktur unterteilt:
+\begin{itemize}
+    \item \textbf{Kopfzeile (Statusleiste):} Zeigt den aktuellen Verbindungsstatus zum FastAPI-Backend sowie die Verfügbarkeit des lokalen Ollama-Dienstes an und bietet eine einfache Filterfunktion nach Schweregrad und Bearbeitungsstatus.
+    \item \textbf{Linke Spalte (Ereignisliste):} Listet alle aus den Teilbereichen A und B zusammengeführten Sicherheitsvorfälle chronologisch sortiert auf. Jeder Eintrag stellt kompakt den Zeitstempel, die beteiligten IP-Adressen, den berechneten Risiko-Score sowie ein farblich kodiertes Status-Abzeichen (\textit{Offen}, \textit{Analysiert}, \textit{Freigegeben}, \textit{Abgelehnt}) dar.
+    \item \textbf{Rechte Spalte (Detail- und Analysebereich):} Nach Auswahl eines Vorfalls erscheinen im oberen Bereich die normalisierten technischen Rohdaten. Darunter wird die vom Sprachmodell erzeugte Analyse in klar getrennten Blöcken ausgegeben: eine kurze Zusammenfassung, die fachliche Begründung der Risikoeinschätzung sowie eine Auflistung empfohlener Prüfschritte.
+\end{itemize}
+
+Ein besonderes Augenmerk liegt auf der Darstellung der Regelvorschläge. Hat das Sprachmodell eine konkrete technische Maßnahme formuliert, wird diese in einem optisch hervorgehobenen Bereich unterhalb der Analyse angezeigt. Der Nutzer kann den Vorschlag dort einsehen und über zwei klar getrennte Schaltflächen (\textit{Freigeben} oder \textit{Verwerfen}) bewerten. Jede Betätigung löst einen HTTP-Request an das Backend aus, welches den Statuswechsel serverseitig prüft, protokolliert und erst danach den aktualisierten Zustand an das Frontend zurückgibt.
+
+\subsection{Verwendete Services mit Konfigurationen}
+
+\subsubsection{Ollama-Laufzeitumgebung und Systemd-Konfiguration}
+Um einen stabilen Dauerbetrieb auf der 12-GB-Serverinstanz sicherzustellen, wurde die Standardkonfiguration des Ollama-Dienstes über eine Systemd-Override-Datei (\texttt{/etc/systemd/system/ollama.service.d/override.conf}) angepasst. Ohne diese Einschränkungen würde Ollama versuchen, Anfragen parallel zu verarbeiten oder mehrere Modelle gleichzeitig im Speicher zu halten, was bei begrenztem RAM zu erheblichen Verzögerungen durch Auslagerung auf die Festplatte (Swapping) führt.
+
+Die zentralen Konfigurationsparameter lauten:
+\begin{itemize}
+    \item \texttt{OLLAMA\_HOST=127.0.0.1:11434}: Bindet die HTTP-Schnittstelle ausschließlich an das lokale Loopback-Interface. Da das FastAPI-Backend über das Host-Gateway des Docker-Netzwerks kommuniziert, ist die API von außen nicht erreichbar und benötigt keine eigene Authentifizierungsschicht.
+    \item \texttt{OLLAMA\_MAX\_LOADED\_MODELS=1}: Erzwingt, dass zu jedem Zeitpunkt maximal ein Sprachmodell im Arbeitsspeicher gehalten wird.
+    \item \texttt{OLLAMA\_NUM\_PARALLEL=1}: Begrenzt die parallele Verarbeitung auf genau eine Analyseanfrage. Eingehende weitere Vorfälle werden in einer Warteschlange abgearbeitet, sodass alle verfügbaren CPU-Kerne gebündelt für eine schnelle Antwortzeit genutzt werden.
+    \item \texttt{OLLAMA\_KEEP\_ALIVE=15m}: Hält das geladene Modell nach einer Analyse für 15~Minuten im Arbeitsspeicher, um wiederholte Ladezeiten von der Festplatte bei aufeinanderfolgenden Vorfällen zu vermeiden.
+\end{itemize}
+
+\subsubsection{FastAPI-Backend und asynchrone Modellanbindung}
+Das Backend wurde in Python~3.12 mit dem Framework FastAPI realisiert und bildet die zentrale Steuerungs- und Validierungsschicht. Da die CPU-basierte Inferenz eines 8B-Modells je nach Länge der Eingabedaten zwischen 15 und 45~Sekunden in Anspruch nimmt, darf die Kommunikation mit Ollama den Webserver nicht blockieren. Aus diesem Grund verwendet das Backend den asynchronen HTTP-Client \texttt{httpx} mit einem großzügig dimensionierten Lese-Timeout von 120~Sekunden.
+
+Beim Empfang einer Modellantwort durchläuft diese eine zweistufige Prüfung: Zunächst wird die JSON-Struktur gegen das Pydantic-Schema \texttt{SecurityAnalysisOutput} validiert, welches Pflichtfelder wie \texttt{summary}, \texttt{reasoning}, \texttt{confidence\_level} und das optionale Objekt \texttt{rule\_proposal} definiert. Anschließend prüft eine serverseitige Validierungslogik technische Plausibilitätsregeln – beispielsweise, ob vorgeschlagene IP-Adressen gültige IPv4/IPv6-Formate aufweisen und nicht im geschützten Management-Subnetz des Servers liegen. Erst nach erfolgreicher Prüfung wird der Datensatz über SQLAlchemy in die Datenbank geschrieben.
+
+\subsubsection{PostgreSQL-Datenbank und Nginx Reverse-Proxy}
+Für die dauerhafte Datenhaltung wird PostgreSQL~16 im offiziellen Alpine-Container eingesetzt, um den Speicherbedarf gering zu halten. Die Datenbank ist ausschließlich über ein internes, isoliertes Docker-Bridge-Netzwerk (\texttt{backend\_net}) erreichbar und besitzt keine nach außen freigegebenen Ports. Das relationale Datenmodell verknüpft die Tabelle \texttt{incidents} über Fremdschlüssel mit den Tabellen \texttt{ai\_analyses} und \texttt{rule\_proposals}. Zudem speichert eine eigene Tabelle \texttt{audit\_logs} unveränderlich jeden Statusübergang eines Regelvorschlags inklusive Zeitstempel und ausführendem Benutzer.
+
+Den äußeren Abschluss der Infrastruktur bildet ein Nginx-Container, der auf Port~80 beziehungsweise Port~443 (mit TLS-Terminierung) lauscht. Nginx übernimmt zwei Aufgaben: Zum einen liefert er die mit Vite kompilierten statischen HTML-, CSS- und JavaScript-Dateien des React-Dashboards direkt aus. Zum anderen leitet er sämtliche API-Aufrufe unter dem Pfad \texttt{/api/v1/} als Reverse-Proxy intern an den FastAPI-Container auf Port~8000 weiter. Durch diese Bündelung unter einer gemeinsamen Domain entfallen komplexe Cross-Origin-Resource-Sharing-Konfigurationen (CORS), und die Angriffsfläche des Servers wird auf einen einzigen definierten Einstiegspunkt reduziert.
