@@ -71,9 +71,28 @@ Einzelne Bezeichner im Fließtext setzt ihr mit \verb|\texttt|, etwa
 Beschreibt hier ein konkretes Problem und wie ihr es gelöst habt.
 
 \section{Umsetzung Teilbereich B}
-\abschnittsautor{V. Vorlage}
+\abschnittsautor{Marcel Raichle}
 
-Jedes Teammitglied dokumentiert seinen eigenen Teil. Den Verfasser stellt ihr
-direkt nach \verb|\section| mit \verb|\abschnittsautor| um -- das geht pro
-Unterkapitel, nicht nur pro Kapitel. Teilen sich zwei Abschnitte eine Seite,
-nennt die Kopfzeile beide.
+\subsection{Aufbau der ML-basierten Anomalieerkennung}
+
+Der auf \texttt{nexward-test} eingerichtete Suricata-Sensor bildet die Datenquelle für die Anomalieerkennung. Für diesen Teilbereich wurde das Python-Skript \texttt{compare.py} vorbereitet. Es verarbeitet gespeicherte Aufzeichnungen des Sensors. Damit lässt sich derselbe Abschnitt des Netzwerkverkehrs mit drei verschiedenen Verfahren untersuchen. Der erste Schritt war die Aufbereitung der Verbindungsdaten. Darauf aufbauend wurden die Modelle und die Ausgabe für den späteren Vergleich eingerichtet.
+
+\subsubsection{Aufbereitung der Suricata-Aufzeichnungen}
+
+Das Skript liest die EVE-Protokolldatei von Suricata zeilenweise ein. Für die Auswertung werden Einträge des Typs \texttt{flow} verwendet. Sie enthalten unter anderem die Quell- und Zieladresse sowie Zähler für die übertragenen Pakete und Bytes. Ob Suricata zu einer Verbindung einen Signaturalarm ausgelöst hat, spielt beim Einlesen keine Rolle. Dadurch lässt sich später prüfen, welche Zeitfenster auch unabhängig von den Signaturregeln auffallen.
+
+Zunächst rechnet das Skript die Zeitstempel in UTC um. Anschließend fasst es alle Flow-Meldungen einer Quell-IP innerhalb derselben Minute zusammen. Ein Beispiel verdeutlicht die Zählung. Meldet der Sensor für einen Rechner innerhalb einer Minute drei Flows, von denen zwei denselben Webserver auf Port~443 und einer einen DNS-Server auf Port~53 betreffen, ergeben sich drei Flow-Meldungen, zwei Zieladressen und zwei Zielports. Die mehrfach angesprochene Adresse des Webservers wird bei der Anzahl der Ziele nur einmal gezählt.
+
+Zusätzlich summiert das Skript die übertragenen Bytes und Pakete getrennt nach Hin- und Rückrichtung. Diese vier Summen bilden zusammen mit den drei Zählwerten die sieben Eingabewerte für jedes Modell. Quell-IP und Minute werden für die spätere Zuordnung mitgeführt. Maßgeblich ist die Minute, in der Suricata den Flow protokolliert hat. Gerade bei längeren Verbindungen können die gemeldeten Bytes daher auch aus früheren Minuten stammen.
+
+\subsubsection{Einrichtung der drei Modellvarianten}
+
+Im nächsten Schritt wurden Isolation Forest, Local Outlier Factor und One-Class SVM mit der Python-Bibliothek \texttt{scikit-learn} in dasselbe Skript eingebunden. Alle drei Verfahren erhalten dieselben Zeitfenster aus dem Normalbetrieb als Trainingsdaten. Beim Isolation Forest wurde ein fester Zufallsstartwert gewählt, damit sich ein Lauf mit denselben Daten wiederholen lässt. Beim Local Outlier Factor wurde der Modus zur Bewertung neuer Beobachtungen aktiviert. So kann das Modell später auf eine getrennte Testaufzeichnung angewendet werden.
+
+Für Local Outlier Factor und One-Class SVM wurde zusätzlich eine Standardisierung eingerichtet. Der Grund dafür zeigt sich bereits bei einer gewöhnlichen Dateiübertragung. Dabei können mehrere Millionen Bytes übertragen werden, obwohl nur ein einziger Zielport verwendet wird. Ohne Anpassung der Größenordnungen hätte die Byteanzahl bei der Berechnung von Abständen ein entsprechend großes Gewicht. Das Skript bestimmt Mittelwert und Standardabweichung der einzelnen Merkmale aus den Trainingsdaten und verwendet diese Werte auch für alle weiteren Aufzeichnungen.
+
+\subsubsection{Vorbereitung des Vergleichs im Labor}
+
+Für den Vergleich sind drei getrennte Aufzeichnungen vorgesehen. Die erste enthält Normalbetrieb und dient zum Trainieren der Modelle. Mit einer zweiten Aufnahme aus dem Normalbetrieb legt das Skript für jedes Modell einen eigenen Schwellenwert fest. Dazu verwendet es das 99.~Perzentil der berechneten Auffälligkeitswerte. Erst anschließend wird die dritte Aufnahme ausgewertet. Ein Zeitfenster wird markiert, sobald sein Wert die Schwelle des jeweiligen Modells überschreitet.
+
+Das Skript schreibt die Ergebnisse in die Datei \texttt{results/scores.csv}. Für jede Kombination aus Quell-IP, Minute und Modell enthält sie den Auffälligkeitswert, die zugehörige Schwelle und die Markierung. Für den Labortest ist vorgesehen, Beginn, Ende und beteiligte Quell-IP jeder Testphase zu protokollieren. Anhand dieser Angaben lässt sich in der Ergebnisdatei nachsehen, welche Modelle die jeweilige Phase erkannt haben. Für Zeiträume mit dokumentiertem Normalbetrieb werden zusätzlich die markierten Fenster pro Stunde verglichen. Die Entscheidung für ein Modell erfolgt nach diesem Vergleich mit den Labordaten.
